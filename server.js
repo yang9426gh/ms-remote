@@ -482,6 +482,8 @@ function setOffline() {
   }
 }
 setInterval(checkMsState, 3000);
+setInterval(() => { if (consoleOnline) fetchSession().catch(() => {}); }, 30000); // 세션(모델/채널수) 주기 갱신
 checkMsState();
+fetchSession().catch(() => {});
 server.listen(CFG.port, '0.0.0.0', () => console.log(`MS Remote listening on :${CFG.port}`));
 pollLoop();
