@@ -61,7 +61,7 @@ schtasks /delete /tn MSRemote /f > nul 2>&1
 schtasks /create /tn MSRemote /sc onlogon /tr "C:\ms-remote\node.exe C:\ms-remote\server.js" /rl highest /f > nul
 echo [OK] Autostart task registered (MSRemote)
 
-taskkill /f /im node.exe > nul 2>&1
+schtasks /end /tn MSRemote > nul 2>&1
 cd /d C:\ms-remote
 start /min cmd /c "C:\ms-remote\node.exe server.js > ms-remote.log 2>&1"
 timeout /t 3 > nul
@@ -84,3 +84,10 @@ echo   http://127.0.0.1:8800/mix/1
 echo   Phone: http://THIS-PC-IP:8800/mix/1
 echo Mixing Station Desktop must be running with REST(8080) and OSC(3000) enabled.
 pause
+
+rem --- 7. System tray (MSTray task) ---
+schtasks /delete /tn MSTray /f > nul 2>&1
+schtasks /create /tn MSTray /sc onlogon /tr "powershell -WindowStyle Hidden -ExecutionPolicy Bypass -File C:\ms-remote\tray.ps1" /f > nul
+copy /y "%~dp0tray.ps1" C:\ms-remote\ > nul
+schtasks /run /tn MSTray > nul 2>&1
+echo [OK] System tray installed and started
