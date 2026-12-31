@@ -1,0 +1,10 @@
+{
+  "port": 8800,
+  "msOsc": { "host": "127.0.0.1", "port": 3000 },
+  "pollMs": 400,
+  "meterHost": "192.168.4.217",
+  "hiddenChannels": [],
+  "vcaNames": {},
+  "maxDb": 10,
+  "minDb": -60
+}
