@@ -421,14 +421,14 @@ function clamp01(v) { return Math.min(1, Math.max(0, Number(v) || 0)); }
 function clampDb(v) { const n = Number(v); return Math.min(MAX_DB, Math.max(MIN_DB, Number.isFinite(n) ? n : MIN_DB)); }
 
 /* ---------- 로그인 자동시설 정/설정 페이지 (Windows: schtasks MSRemote, Linux: systemd) ---------- */
-const { exec: cpExec } = require('child_process');
+const { execSync: cpExecSync } = require('child_process');
 const SETTINGS_FILE = path.join(__dirname, 'settings.json');
 let appSettings = {};
 try { appSettings = JSON.parse(fs.readFileSync(SETTINGS_FILE, 'utf8')); } catch (e) {}
 function saveAppSettings() { try { fs.writeFileSync(SETTINGS_FILE, JSON.stringify(appSettings, null, 2)); } catch (e) {} }
 function readAutostart() {
   if (process.platform === 'win32') {
-    try { const out = cpExec.sync('schtasks /query /tn MSRemote', { encoding: 'utf8' }); return /MSRemote/.test(out); } catch (e) { return false; }
+    try { const out = cpExecSync('schtasks /query /tn MSRemote', { encoding: 'utf8' }); return /MSRemote/.test(out); } catch (e) { return false; }
   }
   return appSettings.autostart !== false; // Linux: systemd 상시 — 토글은 설정값만 기록
 }
@@ -436,19 +436,19 @@ function setAutostart(on) {
   appSettings.autostart = on; saveAppSettings();
   if (process.platform === 'win32') {
     try {
-      if (on) cpExec.sync('schtasks /create /tn MSRemote /sc onlogon /tr "C:\\ms-remote\\node.exe C:\\ms-remote\\server.js" /rl highest /f', { encoding: 'utf8' });
-      else cpExec.sync('schtasks /delete /tn MSRemote /f', { encoding: 'utf8' });
+      if (on) cpExecSync('schtasks /create /tn MSRemote /sc onlogon /tr "C:\\ms-remote\\node.exe C:\\ms-remote\\server.js" /rl highest /f', { encoding: 'utf8' });
+      else cpExecSync('schtasks /delete /tn MSRemote /f', { encoding: 'utf8' });
       return on ? 'schtasks MSRemote created' : 'schtasks MSRemote deleted';
     } catch (e) { return 'schtasks error: ' + e.message; }
   }
   try {
-    cpExec.sync(`systemctl --user ${on ? 'enable' : 'disable'} ms-remote.service`, { encoding: 'utf8' });
+    cpExecSync(`systemctl --user ${on ? 'enable' : 'disable'} ms-remote.service`, { encoding: 'utf8' });
     return `systemd ms-remote ${on ? 'enabled' : 'disabled'}`;
   } catch (e) { return 'systemd error: ' + e.message; }
 }
 function disableAutostart() {
-  if (process.platform === 'win32') { try { cpExec.sync('schtasks /delete /tn MSRemote /f'); } catch (e) {} try { cpExec.sync('schtasks /delete /tn MSTray /f'); } catch (e) {} }
-  else { try { cpExec.sync('systemctl --user disable ms-remote.service'); } catch (e) {} }
+  if (process.platform === 'win32') { try { cpExecSync('schtasks /delete /tn MSRemote /f'); } catch (e) {} try { cpExecSync('schtasks /delete /tn MSTray /f'); } catch (e) {} }
+  else { try { cpExecSync('systemctl --user disable ms-remote.service'); } catch (e) {} }
   appSettings.autostart = false; saveAppSettings();
 }
 
