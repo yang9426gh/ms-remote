@@ -39,6 +39,7 @@
   #status { position:fixed; bottom:4px; right:8px; font-size:10px; color:var(--muted); z-index:5; }
   #offline-banner { flex:none; background:#e5484d; color:#fff; text-align:center; padding:10px; font-weight:700; font-size:14px; animation:blink 1.5s infinite; }
   @keyframes blink { 50% { opacity:.55; } }
+  #osc-banner { flex:none; background:#e5a13d; color:#0b0e15; text-align:center; padding:10px; font-weight:700; font-size:13px; }
   .empty { color:var(--muted); text-align:center; padding:30px; font-size:14px; width:100%; }
 </style>
 </head>
@@ -56,6 +57,7 @@
   <button id="tab-back" style="display:none">← Groups</button>
 </nav>
 <div id="offline-banner" style="display:none">⚠ 콘솔 연결 안 됨 — MS가 콘솔에 연결되면 자동으로 사라집니다</div>
+<div id="osc-banner" style="display:none">⚠ Mixing Station에서 OSC가 응답하지 않습니다 — MS 설정(Settings)에서 OSC 활성화(포트 3000) 후 MS 재시작하세요</div>
 <div id="list"></div>
 <div id="pager">
   <button id="pg-prev">◀</button>
@@ -281,11 +283,15 @@ function setConsole(on) {
   b.style.display = on ? 'none' : 'block';
   $('status').textContent = on ? 'LIVE' : '콘솔 연결 안 됨';
 }
+function setOsc(ok) {
+  $('osc-banner').style.display = ok ? 'none' : 'block';
+}
 function sse() {
   const es = new EventSource('/api/stream?mix=' + MIX);
   es.onmessage = (ev) => {
     const m = JSON.parse(ev.data);
     if (m.type === 'console') { setConsole(m.online); return; }
+    if (m.type === 'msosc') { setOsc(m.ok); return; }
     if (m.type === 'lvl') {
       D.levels[m.ch] = m.value;
       if (strips[m.ch]) strips[m.ch].setDb(m.value);
@@ -316,6 +322,7 @@ function updateHeader() {
   D = await api('/api/init?mix=' + MIX);
   updateHeader();
   setConsole(!!D.consoleOnline);
+  setOsc(!D.msoscDown);
   renderCurrent();
   sse();
   setInterval(async () => {

@@ -105,6 +105,7 @@ function visibleInputs() {
 /* ---------- 값 캐시 ---------- */
 const levelCache = new Map(); // path -> number|null
 let nameCacheTs = 0;
+let oscOkRatio = { ok: 0, total: 0, down: null }; // MS OSC 응답률 (REST는 되는데 OSC만 죽는 상태 감지)
 const nameCache = new Map();
 const vcaMembers = new Map(); // vcaUi -> [chUi]
 let vcaMapTs = 0;
@@ -119,10 +120,12 @@ async function refreshLevels(mixUi) {
   }
   jobs.push({ ui: 0, what: 'master', path: masterPath(mixUi) });
   // 병렬 요청 (32개씩) — 순차 폴링은 첫 로딩이 수 초 걸림
+  let oscOk = 0;
   for (let i = 0; i < jobs.length; i += 32) {
     await Promise.all(jobs.slice(i, i + 32).map(async (j) => {
       const v = await oscGet(j.path);
       if (v !== null) {
+        oscOk++;
         const prev = levelCache.get(j.path);
         if (prev !== v) {
           levelCache.set(j.path, v);
@@ -130,6 +133,13 @@ async function refreshLevels(mixUi) {
         }
       }
     }));
+  }
+  // OSC 응답률 추적 — REST는 살아있는데 OSC만 무응답인 상태 감지 (MS 설정에서 OSC 미활성화 전형)
+  oscOkRatio = { ok: oscOk, total: jobs.length, down: null };
+  const down = oscOk === 0;
+  if (down !== oscOkRatio.down) {
+    oscOkRatio.down = down;
+    for (const subs of sseClients.values()) broadcastRaw(subs, { type: 'msosc', ok: !down });
   }
 }
 async function refreshNames() {
@@ -235,7 +245,7 @@ const server = http.createServer(async (req, res) => {
         vca[vu] = { name: nm, members: vcaMembers.get(vu) || [] };
       }
       const hid = hiddenFor(mixUi);
-      json(res, 200, { mix: mixUi, mixName: nameCache.get('m' + mixUi) ?? '', consoleOnline, minDb: MIN_DB, maxDb: MAX_DB, levels, ons, names, colors, master, vca, hidden: [...hid] });
+      json(res, 200, { mix: mixUi, mixName: nameCache.get('m' + mixUi) ?? '', consoleOnline, msoscDown: oscOkRatio.down === true, minDb: MIN_DB, maxDb: MAX_DB, levels, ons, names, colors, master, vca, hidden: [...hid] });
       return;
     }
     if (p === '/api/set' && req.method === 'POST') {

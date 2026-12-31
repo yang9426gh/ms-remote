@@ -1,0 +1,327 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>MS Remote</title>
+<style>
+  :root { --bg:#11141c; --card:#1c2130; --fg:#e8eaf2; --accent:#4f8cff; --muted:#7a8199; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; touch-action:manipulation; user-select:none; -webkit-user-select:none; -webkit-touch-callout:none; }
+  body { margin:0; background:var(--bg); color:var(--fg); font-family:-apple-system,'Segoe UI',Roboto,sans-serif; height:100dvh; display:flex; flex-direction:column; overflow:hidden; }
+  header { display:flex; align-items:center; gap:8px; padding:8px 14px; background:var(--card); flex:none; }
+  header h1 { font-size:16px; margin:0; flex:1; }
+  header h1 .mixname { color:var(--muted); font-weight:500; }
+  header .sub { font-size:12px; color:var(--muted); }
+  nav { display:flex; flex:none; background:var(--card); }
+  nav button { flex:1; padding:10px; border:0; background:transparent; color:var(--muted); font-size:14px; font-weight:600; border-bottom:2px solid transparent; }
+  nav button.on { color:var(--fg); border-bottom-color:var(--accent); }
+  #list { flex:1; display:flex; padding:8px 6px 6px; gap:4px; width:100%; }
+  .strip { flex:1; min-width:0; display:flex; flex-direction:column; align-items:center; background:var(--card); border-radius:10px; padding:6px 2px; gap:4px; position:relative; }
+  .faderbox { flex:1; display:flex; align-items:stretch; width:100%; justify-content:center; padding:2px 0; min-height:150px; }
+  .slider { width:32px; position:relative; touch-action:none; background:#0b0e15; border-radius:6px; }
+  .slider .track { position:absolute; top:6px; bottom:6px; left:50%; width:5px; transform:translateX(-50%); background:#323a4d; border-radius:3px; }
+  .slider .zero { position:absolute; left:50%; width:14px; height:2px; transform:translateX(-50%); background:#e5c93f; z-index:2; }
+  .slider .fill { position:absolute; left:50%; bottom:6px; width:5px; transform:translateX(-50%); background:var(--accent); border-radius:3px; height:0; }
+  .slider .knob { position:absolute; left:50%; width:30px; height:26px; border-radius:6px; background:#fff; transform:translate(-50%,50%); box-shadow:0 1px 4px rgba(0,0,0,.6); touch-action:none; }
+  .db { font-size:11px; color:var(--fg); font-variant-numeric:tabular-nums; flex:none; height:14px; }
+  .mute { flex:none; width:88%; height:30px; border-radius:8px; border:0; font-size:12px; font-weight:700; background:#2fd06b; color:#0b0e15; }
+  .mute.muted { background:#2a3145; color:#565e75; }
+  .chname { font-size:11px; font-weight:700; width:96%; text-align:center; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; flex:none; color:#fff; text-shadow:-1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000, 1px 1px 0 #000, 0 1px 0 #000, 0 -1px 0 #000, 1px 0 0 #000, -1px 0 0 #000; }
+  .chnum { font-size:9px; color:var(--muted); flex:none; }
+  .strip.hiddenstrip { opacity:.35; border-style:dashed; }
+  .strip .hidebadge { position:absolute; top:2px; right:2px; width:20px; height:20px; border-radius:6px; border:0; background:#e5484d; color:#fff; font-size:12px; font-weight:700; z-index:3; }
+  .vcagrid { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; padding:10px; width:100%; }
+  .vcabtn { background:var(--card); border:0; border-radius:12px; padding:20px 6px; color:var(--fg); font-size:14px; font-weight:600; text-align:center; }
+  .vcabtn small { display:block; color:var(--muted); font-size:11px; font-weight:400; margin-top:4px; }
+  #pager { flex:none; display:flex; align-items:center; background:var(--card); padding:14px 12px; gap:12px; }
+  #pager button { border:0; background:#2a3145; color:var(--fg); border-radius:10px; padding:16px 26px; font-size:16px; font-weight:700; }
+  #pager .pg { flex:1; text-align:center; font-size:16px; color:var(--muted); font-variant-numeric:tabular-nums; }
+  #status { position:fixed; bottom:4px; right:8px; font-size:10px; color:var(--muted); z-index:5; }
+  #offline-banner { flex:none; background:#e5484d; color:#fff; text-align:center; padding:10px; font-weight:700; font-size:14px; animation:blink 1.5s infinite; }
+  @keyframes blink { 50% { opacity:.55; } }
+  .empty { color:var(--muted); text-align:center; padding:30px; font-size:14px; width:100%; }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="title">Mix</h1>
+  <div class="sub" id="sub"></div>
+  <button id="btn-hideall" style="flex:none;display:none;border:0;border-radius:8px;padding:8px 12px;font-size:13px;font-weight:700;background:#e5c93f;color:#0b0e15;">Hide All</button>
+  <button id="btn-showall" style="flex:none;display:none;border:0;border-radius:8px;padding:8px 12px;font-size:13px;font-weight:700;background:#4f8cff;color:#fff;">Show All</button>
+  <button id="btn-hide" style="flex:none;border:0;border-radius:8px;padding:8px 14px;font-size:13px;font-weight:700;background:#2a3145;color:var(--fg);">Hide</button>
+</header>
+<nav>
+  <button id="tab-send" class="on">Sends</button>
+  <button id="tab-vca">VCA</button>
+  <button id="tab-back" style="display:none">← Groups</button>
+</nav>
+<div id="offline-banner" style="display:none">⚠ 콘솔 연결 안 됨 — MS가 콘솔에 연결되면 자동으로 사라집니다</div>
+<div id="list"></div>
+<div id="pager">
+  <button id="pg-prev">◀</button>
+  <div class="pg" id="pg-ind">1 / 1</div>
+  <button id="pg-next">▶</button>
+</div>
+<div id="status">init…</div>
+<script>
+const qs = new URLSearchParams(location.search);
+const MIX = parseInt((location.pathname.match(/mix\/(\d+)/) || [0, qs.get('mix') || 1])[1], 10);
+let D = null, spillVca = null;
+const $ = (id) => document.getElementById(id);
+
+function dbToNorm(db) { return Math.min(1, Math.max(0, (db - D.minDb) / (D.maxDb - D.minDb))); }
+function fmtDb(db) { return db <= D.minDb + 0.01 ? '-inf' : (Math.round(db * 10) / 10).toFixed(1); }
+
+/* 세로 페이더: 위=+10dB, 아래=-inf. 드래그는 window 리스너로 추적 (화면 밖 이탈 안전) */
+function makeFader(el, initDb, onchg) {
+  let db = initDb ?? D.minDb;
+  let lastDown = 0;
+  const KNOB = 26, PAD = 6, TRAVEL = PAD + KNOB + PAD; // 노브 26px + 상하 여백
+  const paint = () => {
+    const n = dbToNorm(db);
+    el.querySelector('.fill').style.height = `calc(${n * 100}% - ${PAD + n * KNOB}px)`;
+    el.querySelector('.knob').style.bottom = `calc(${PAD}px + ${n} * (100% - ${TRAVEL}px))`;
+  };
+  const pos = (e) => { const r = el.getBoundingClientRect(); return 1 - (e.clientY - r.top - PAD) / (r.height - TRAVEL); };
+  const setDb = (v, fire = true) => { db = Math.min(D.maxDb, Math.max(D.minDb, v)); paint(); if (fire) onchg(db); };
+  let drag = false;
+  const move = (e) => { if (drag) setDb(D.minDb + Math.min(1, Math.max(0, pos(e))) * (D.maxDb - D.minDb)); };
+  const up = () => { if (!drag) return; drag = false; window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up); };
+  el.addEventListener('pointerdown', (e) => {
+    // hide 모드에서는 페이더 조작 차단
+    if (window.__hideMode) return;
+    // 더블탭 → 0dB (페이더 영역 전체)
+    const now = Date.now();
+    if (now - lastDown < 320) { lastDown = 0; drag = false; up(); setDb(0); return; }
+    lastDown = now;
+    // 페이지 방식이므로 탭 점프 허용 (노브 드래그 + 트랙 탭/드래그 모두)
+    drag = true;
+    try { el.setPointerCapture(e.pointerId); } catch (err) {}
+    window.addEventListener('pointermove', move, { passive: false });
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', up);
+    move(e);
+  });
+  el.addEventListener('lostpointercapture', up);
+  setDb(initDb ?? D.minDb, false);
+  return { setDb: (v) => setDb(v, false) };
+}
+
+const deb = {};
+const lastSend = {};
+function debounce(ui, db) {
+  // 드래그 중 실시간 반영: 최소 120ms 간격으로 즉시 전송 + 마지막 값 trailing 전송
+  const now = Date.now();
+  const st = lastSend[ui] || 0;
+  clearTimeout(deb[ui]);
+  if (now - st >= 120) {
+    lastSend[ui] = now;
+    api('/api/set', { mix: MIX, target: 'send', ch: ui, prop: 'lvl', value: db });
+  } else {
+    deb[ui] = setTimeout(() => { lastSend[ui] = Date.now(); api('/api/set', { mix: MIX, target: 'send', ch: ui, prop: 'lvl', value: db }); }, 120 - (now - st));
+  }
+}
+async function api(path, body, tries = 3) {
+  for (let i = 0; i < tries; i++) {
+    const ctrl = new AbortController();
+    const t = setTimeout(() => ctrl.abort(), 15000);
+    try {
+      const r = await fetch(path, { method: body ? 'POST' : 'GET', headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined, signal: ctrl.signal, cache: 'no-store' });
+      clearTimeout(t);
+      return await r.json();
+    } catch (e) {
+      clearTimeout(t);
+      if (i === tries - 1) { $('status').textContent = '연결 실패'; throw e; }
+      await new Promise((r2) => setTimeout(r2, 1000));
+    }
+  }
+}
+
+/* ---------- 페이지 (채널 8개 고정) ---------- */
+const PER_PAGE = 8;
+let strips = {}, hideMode = false, page = 0, curKeys = [];
+
+function stripEl(ui, initDb, isHidden) {
+  const strip = document.createElement('div'); strip.className = 'strip' + (isHidden ? ' hiddenstrip' : ''); strip.id = 'ch' + ui;
+  const faderbox = document.createElement('div'); faderbox.className = 'faderbox';
+  const sl = document.createElement('div'); sl.className = 'slider';
+  sl.innerHTML = '<div class="track"></div><div class="fill"></div><div class="zero"></div><div class="knob"></div>';
+  const zeroEl = sl.querySelector('.zero');
+  zeroEl.style.bottom = `calc(6px + ${dbToNorm(0)} * (100% - 38px))`;
+  const dbEl = document.createElement('div'); dbEl.className = 'db'; dbEl.textContent = initDb == null ? '-' : fmtDb(initDb);
+  const nm = document.createElement('div'); nm.className = 'chname'; nm.textContent = D.names[ui] || ('Ch ' + ui);
+  const num = document.createElement('div'); num.className = 'chnum'; num.textContent = ui;
+  if (D.colors[ui]) { try { strip.style.borderTop = '3px solid #' + parseInt(D.colors[ui]).toString(16).padStart(6, '0'); } catch (e) {} }
+  const mute = document.createElement('button'); mute.className = 'mute' + ((D.ons[ui] === 0 || D.ons[ui] === false) ? ' muted' : ''); mute.textContent = 'ON';
+  const fader = makeFader(sl, initDb, (db) => { dbEl.textContent = fmtDb(db); debounce(ui, db); });
+  mute.addEventListener('click', () => {
+    const muted = mute.classList.contains('muted'); // 현재 muted → 클릭하면 ON(초록)
+    mute.classList.toggle('muted', !muted);
+    api('/api/set', { mix: MIX, target: 'send', ch: ui, prop: 'on', value: muted });
+  });
+  if (hideMode) {
+    const badge = document.createElement('button'); badge.className = 'hidebadge'; badge.textContent = isHidden ? '+' : '✕';
+    badge.title = isHidden ? '숨김 해제' : '채널 숨기기';
+    badge.addEventListener('click', async () => {
+      const r = await api('/api/hide', { mix: MIX, ch: ui, hidden: !isHidden });
+      if (r.ok) { D.hidden = r.hidden; renderCurrent(); }
+    });
+    strip.append(badge);
+  }
+  faderbox.append(sl);
+  strip.append(faderbox, dbEl, mute, nm, num);
+  return { strip, setDb: (v) => { fader.setDb(v); dbEl.textContent = fmtDb(v); }, nameEl: nm, muteEl: mute };
+}
+
+function updatePager(total) {
+  const pages = Math.max(1, Math.ceil(total / PER_PAGE));
+  if (page >= pages) page = pages - 1;
+  if (page < 0) page = 0;
+  $('pg-ind').textContent = (page + 1) + ' / ' + pages + (spillVca ? '  · VCA ' + spillVca : '');
+}
+function renderStrips(keys) {
+  const list = $('list'); list.innerHTML = ''; strips = {};
+  for (const ui of keys) {
+    const s = stripEl(ui, D.levels[ui], hideMode && (D.hidden || []).includes(ui)); strips[ui] = s; list.append(s.strip);
+  }
+}
+function renderCurrent() {
+  let keys = Object.keys(D.levels).map(Number).sort((a, b) => a - b);
+  if (!hideMode) keys = keys.filter((ui) => !(D.hidden || []).includes(ui));
+  curKeys = keys;
+  updatePager(keys.length);
+  renderStrips(keys.slice(page * PER_PAGE, page * PER_PAGE + PER_PAGE));
+  navMode(hideMode ? 'hide' : 'sends');
+  if (!keys.length && !hideMode) {
+    const list = $('list');
+    list.append(Object.assign(document.createElement('div'), { className: 'empty', textContent: '모든 채널이 숨겨져 있습니다 — 우측 상단 Hide → Show All 로 복원' }));
+  }
+}
+function renderSends() { if (!D) return; spillVca = null; page = 0; renderCurrent(); }
+function renderVcas() {
+  if (!D) return;
+  page = 0; navMode('vca'); spillVca = null;
+  const list = $('list'); list.innerHTML = ''; strips = {};
+  const grid = document.createElement('div'); grid.className = 'vcagrid';
+  for (const vu of Object.keys(D.vca).map(Number).sort((a, b) => a - b)) {
+    const v = D.vca[vu];
+    const members = (v.members || []).filter((ui) => D.levels[ui] !== undefined);
+    const b = document.createElement('button'); b.className = 'vcabtn';
+    b.innerHTML = (v.name || 'VCA ' + vu) + `<small>${members.length} ch</small>`;
+    b.addEventListener('click', () => renderSpill(vu));
+    grid.append(b);
+  }
+  list.append(grid);
+  $('pg-ind').textContent = 'VCA';
+}
+function renderSpill(vu) {
+  navMode('spill'); spillVca = vu; page = 0;
+  const members = (D.vca[vu].members || []).filter((ui) => D.levels[ui] !== undefined && !(D.hidden || []).includes(ui)).sort((a, b) => a - b);
+  curKeys = members;
+  updatePager(members.length);
+  renderStrips(members.slice(page * PER_PAGE, page * PER_PAGE + PER_PAGE));
+  if (!members.length) { const list = $('list'); list.append(Object.assign(document.createElement('div'), { className: 'empty', textContent: '이 VCA의 멤버 채널이 설정되지 않았습니다 (vcaSpill.json)' })); }
+}
+function navMode(mode) {
+  $('tab-send').classList.toggle('on', mode === 'sends');
+  $('tab-vca').classList.toggle('on', mode === 'vca');
+  $('tab-back').style.display = mode === 'spill' ? '' : 'none';
+}
+function gotoPage(delta) {
+  const total = curKeys.length || Object.keys(D.levels).length;
+  const pages = Math.max(1, Math.ceil(total / PER_PAGE));
+  const np = page + delta;
+  if (np < 0 || np >= pages) return;
+  page = np;
+  if (spillVca) { renderSpill(spillVca); } else { renderCurrent(); }
+}
+$('pg-prev').addEventListener('click', () => gotoPage(-1));
+$('pg-next').addEventListener('click', () => gotoPage(1));
+
+/* 스와이프 페이징 (좌우 스와이프 → 페이지 전환) */
+(() => {
+  let x0 = null, y0 = null;
+  const list = $('list');
+  list.addEventListener('pointerdown', (e) => { x0 = e.clientX; y0 = e.clientY; }, { passive: true });
+  list.addEventListener('pointerup', (e) => {
+    if (x0 == null) return;
+    const dx = e.clientX - x0, dy = e.clientY - y0;
+    x0 = null;
+    if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) gotoPage(dx < 0 ? 1 : -1);
+  });
+})();
+
+function setHideMode(on) {
+  if (!D) return;
+  hideMode = on;
+  window.__hideMode = on;
+  const b = $('btn-hide');
+  b.textContent = on ? 'Done' : 'Hide';
+  b.style.background = on ? '#e5484d' : '#2a3145';
+  $('btn-hideall').style.display = on ? '' : 'none';
+  $('btn-showall').style.display = on ? '' : 'none';
+  page = 0;
+  renderCurrent();
+}
+async function hideAll(on) {
+  const r = await api('/api/hide_all', { mix: MIX, hidden: on });
+  if (r.ok) { D.hidden = r.hidden; renderCurrent(); }
+}
+$('btn-hideall').addEventListener('click', () => hideAll(true));
+$('btn-showall').addEventListener('click', () => hideAll(false));
+$('btn-hide').addEventListener('click', () => setHideMode(!hideMode));
+
+function setConsole(on) {
+  const b = $('offline-banner');
+  b.style.display = on ? 'none' : 'block';
+  $('status').textContent = on ? 'LIVE' : '콘솔 OFFLINE';
+}
+function setConsole(on) {
+  const b = $('offline-banner');
+  b.style.display = on ? 'none' : 'block';
+  $('status').textContent = on ? 'LIVE' : '콘솔 연결 안 됨';
+}
+function sse() {
+  const es = new EventSource('/api/stream?mix=' + MIX);
+  es.onmessage = (ev) => {
+    const m = JSON.parse(ev.data);
+    if (m.type === 'console') { setConsole(m.online); return; }
+    if (m.type === 'lvl') {
+      D.levels[m.ch] = m.value;
+      if (strips[m.ch]) strips[m.ch].setDb(m.value);
+    } else if (m.type === 'on') {
+      D.ons[m.ch] = m.value;
+      const s = strips[m.ch]; if (!s) return;
+      s.muteEl.classList.toggle('muted', m.value === 0 || m.value === false);
+    } else if (m.type === 'vcaname') {
+      if (D.vca[m.vu]) D.vca[m.vu].name = m.value;
+    } else if (m.type === 'mixname') {
+      if (m.mix === MIX && D) { D.mixName = m.value; updateHeader(); }
+    } else if (m.type === 'name') {
+      if (strips[m.ch]) strips[m.ch].nameEl.textContent = m.value;
+    }
+  };
+  es.onerror = () => { $('status').textContent = '재접속 중'; };
+  es.onopen = () => { $('status').textContent = 'LIVE'; };
+}
+
+function updateHeader() {
+  if (!D) return;
+  const nm = D.mixName || '';
+  $('title').innerHTML = 'Mix ' + MIX + (nm ? ' <span class="mixname">· ' + nm + '</span>' : '');
+  $('sub').textContent = D.maxDb + '…' + D.minDb + ' dB';
+}
+(async () => {
+  $('title').textContent = 'Mix ' + MIX;
+  D = await api('/api/init?mix=' + MIX);
+  updateHeader();
+  setConsole(!!D.consoleOnline);
+  renderCurrent();
+  sse();
+  setInterval(async () => {
+    const d2 = await api('/api/init?mix=' + MIX); D.vca = d2.vca;
+  }, 10000);
+})();
+</script>
+</body>
+</html>

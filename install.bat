@@ -1,60 +1,84 @@
 @echo off
 chcp 65001 > nul
-echo ============================================
-echo  MS Remote 설치 (Mixing Station 웹 리모트)
-echo ============================================
+rem ============================================================
+rem  MS Remote 설치 v1.1 (자동 권한 상승 + 포터블 Node 번들)
+rem ============================================================
 
-rem 관리자 권한 확인
+rem --- 관리자 권한 자동 상승 (self-elevate) ---
 net session > nul 2>&1
 if %errorlevel% neq 0 (
-    echo [오류] 관리자 권한으로 실행해주세요 (우클릭 - 관리자 권한으로 실행)
+    echo 관리자 권한으로 재실행합니다...
+    powershell -Command "Start-Process -FilePath '%~f0' -Verb RunAs"
+    exit /b
+)
+
+cd /d "%~dp0"
+
+echo ============================================
+echo  MS Remote 설치 v1.1
+echo ============================================
+
+rem --- 0. 파일 무결성 (public/index.html) ---
+if not exist "%~dp0public\index.html" (
+    echo [오류] public\index.html 이 없습니다. zip을 그대로 푼 폴더에서 실행하세요.
     pause
     exit /b 1
 )
+echo [OK] 파일 무결성 확인
 
-rem Node.js 확인
-where node > nul 2>&1
-if %errorlevel% neq 0 (
-    echo [오류] Node.js가 설치되어 있지 않습니다.
-    echo        https://nodejs.org 에서 LTS 버전 설치 후 다시 실행하세요.
-    echo        설치 후 이 창을 닫고 install.bat을 다시 실행하세요.
-    start https://nodejs.org
-    pause
-    exit /b 1
+rem --- 1. Node 결정: 번들 node.exe 우선, 없으면 시스템 node ---
+set NODE_CMD=%~dp0node.exe
+if exist "%NODE_CMD%" (
+    echo [OK] 번들 Node 사용: %NODE_CMD%
+    "%NODE_CMD%" --version
+) else (
+    where node > nul 2>&1
+    if %errorlevel% neq 0 (
+        echo [오류] Node.js가 없습니다. https://nodejs.org 에서 LTS 설치 후 다시 실행하세요.
+        start https://nodejs.org
+        pause
+        exit /b 1
+    )
+    set NODE_CMD=node
+    echo [OK] 시스템 Node 사용
+    node --version
 )
-echo [OK] Node.js: 
-node --version
 
-rem 파일 복사
+rem --- 2. 설치 위치 C:\ms-remote (robocopy 깊은 복사) ---
 if not exist C:\ms-remote mkdir C:\ms-remote
-if not exist C:\ms-remote\public mkdir C:\ms-remote\public
-copy /y "%~dp0server.js" C:\ms-remote\ > nul
-copy /y "%~dp0public\index.html" C:\ms-remote\public\ > nul
-if exist "%~dp0config.json" copy /y "%~dp0config.json" C:\ms-remote\ > nul
-if exist "%~dp0vcaSpill.json" copy /y "%~dp0vcaSpill.json" C:\ms-remote\ > nul
-echo [OK] 파일 복사 완료: C:\ms-remote
+robocopy "%~dp0" "C:\ms-remote" server.js doctor.js config.json vcaSpill.json node.exe README.txt /njh /njs /ndl /nc > nul
+robocopy "%~dp0public" "C:\ms-remote\public" /e /njh /njs /ndl /nc > nul
+if not exist "C:\ms-remote\public\index.html" (
+    echo [오류] public\index.html 복사 실패 — 수동으로 확인하세요.
+    pause
+    exit /b 1
+)
+echo [OK] 복사 완료: C:\ms-remote
 
-rem 방화벽 규칙 (폰 접속용 8800)
+rem --- 3. 방화벽 (8800 인바운드 — 폰 접속용) ---
 netsh advfirewall firewall delete rule name="MS Remote" > nul 2>&1
 netsh advfirewall firewall add rule name="MS Remote" dir=in action=allow protocol=TCP localport=8800 > nul
-echo [OK] 방화벽 규칙 추가 (TCP 8800 인바운드)
+echo [OK] 방화벽 규칙 추가
 
-rem 로그인 시 자동 시작 작업 등록
+rem --- 4. 로그온 자동 시작 (schtasks, 백그라운드) ---
 schtasks /delete /tn MSRemote /f > nul 2>&1
-schtasks /create /tn MSRemote /sc onlogon /tr "cmd /c cd /d C:\ms-remote && start /min node server.js" /rl highest /f > nul
-echo [OK] 자동 시작 작업 등록 (로그온 시 백그라운드 실행)
+schtasks /create /tn MSRemote /sc onlogon /tr "\"%NODE_CMD%\" C:\ms-remote\server.js" /rl highest /f > nul
+echo [OK] 자동 시작 등록 (로그온 시 백그라운드)
 
-rem 지금 바로 실행
+rem --- 5. 기존 프로세스 정리 후 즉시 실행 ---
+taskkill /f /im node.exe > nul 2>&1
 cd /d C:\ms-remote
-start /min cmd /c "node server.js > ms-remote.log 2>&1"
+start /min cmd /c "\"%NODE_CMD%\" server.js > ms-remote.log 2>&1"
 timeout /t 3 > nul
+
+rem --- 6. 진단 (doctor) — 문제가 있으면 원인+해결을 화면에 표시 ---
 echo.
 echo ============================================
-echo  설치 완료!
-echo  브라우저에서 접속: http://127.0.0.1:8800/mix/1
-echo  (폰에서는 http://<이 컴퓨터 IP>:8800/mix/1)
-echo.
-echo  사전 요건: Mixing Station Desktop 실행 중 +
-echo  설정에서 REST API(8080) / OSC(3000) 활성화
+echo  진단 실행 (doctor)
 echo ============================================
+"%NODE_CMD%" doctor.js
+echo.
+echo 진단에 [NG]가 없으면 설치 완료입니다.
+echo 접속: http://127.0.0.1:8800/mix/1  (폰: http://이 PC의 IP:8800/mix/1)
+echo [NG] 항목의 "해결" 지시를 따른 후 이 창을 닫으면 됩니다. MS가 재시작되면 자동 반영됩니다.
 pause
