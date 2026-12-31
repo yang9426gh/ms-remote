@@ -27,7 +27,13 @@
 4. Mixing Station Desktop 실행 + 설정에서 REST API(8080), OSC(3000) 활성화 + 콘솔 연결
 5. 접속: `http://<PC IP>:8800/mix/1`
 
-Linux는 `server.js`를 node로 직접 실행하면 됩니다 (설정·포트는 `config.json`).
+## 설치 (Linux)
+
+1. [Releases](../../releases)에서 `ms-remote-linux.zip` 다운로드
+2. `install-linux.sh` 실행 (일반 사용자 권한 — systemd --user 서비스 등록, 부팅 자동 시작)
+3. 접속: `http://<IP>:8800/mix/1`
+
+Linux는 `server.js`를 node로 직접 실행해도 됩니다 (설정·포트는 `config.json`).
 
 ## 설정 (config.json)
 
