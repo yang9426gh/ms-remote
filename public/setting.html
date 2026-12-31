@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>MS Remote — Setting</title>
+<style>
+  :root { --bg:#11141c; --card:#1c2130; --fg:#e8eaf2; --accent:#4f8cff; --muted:#7a8199; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; touch-action:manipulation; user-select:none; -webkit-user-select:none; }
+  body { margin:0; background:var(--bg); color:var(--fg); font-family:-apple-system,'Segoe UI',Roboto,sans-serif; min-height:100dvh; }
+  header { display:flex; align-items:center; gap:10px; padding:12px 16px; background:var(--card); }
+  header h1 { font-size:18px; margin:0; flex:1; }
+  header a { color:var(--fg); text-decoration:none; font-size:13px; border:1px solid #323a4d; border-radius:8px; padding:6px 12px; }
+  .wrap { padding:16px; display:flex; flex-direction:column; gap:14px; }
+  .item { background:var(--card); border-radius:14px; padding:16px; display:flex; align-items:center; gap:12px; }
+  .item .txt { flex:1; }
+  .item .t { font-size:15px; font-weight:600; }
+  .item .d { font-size:12px; color:var(--muted); margin-top:4px; }
+  .switch { position:relative; width:52px; height:30px; flex:none; }
+  .switch input { opacity:0; width:0; height:0; }
+  .switch .kn { position:absolute; inset:0; background:#2a3145; border-radius:15px; transition:.2s; cursor:pointer; }
+  .switch .kn::before { content:''; position:absolute; width:24px; height:24px; left:3px; top:3px; background:#fff; border-radius:50%; transition:.2s; }
+  .switch input:checked + .kn { background:var(--accent); }
+  .switch input:checked + .kn::before { transform:translateX(22px); }
+  .info { background:var(--card); border-radius:14px; padding:16px; font-size:13px; color:var(--muted); line-height:1.6; }
+  .info b { color:var(--fg); }
+  #toast { position:fixed; bottom:16px; left:50%; transform:translateX(-50%); background:var(--accent); color:#fff; padding:10px 18px; border-radius:10px; font-size:13px; display:none; }
+</style>
+</head>
+<body>
+<header>
+  <h1>⚙ Setting</h1>
+  <a href="/">← Mixer</a>
+</header>
+<div class="wrap">
+  <div class="item">
+    <div class="txt">
+      <div class="t">Start MS Remote at login</div>
+      <div class="d">로그인 시 MS Remote 서버를 자동으로 시작합니다 (Windows: MSRemote 예약 작업)</div>
+    </div>
+    <label class="switch"><input type="checkbox" id="autostart"><span class="kn"></span></label>
+  </div>
+  <div class="info">
+    <b>모델</b>: <span id="model">-</span><br>
+    <b>입력 채널</b>: <span id="inputs">-</span> · <b>믹스</b>: <span id="mixes">-</span><br>
+    <b>콘솔 연결</b>: <span id="console">-</span> · <b>OSC</b>: <span id="osc">-</span><br>
+    <b>MS OSC</b>: 127.0.0.1:3000 · <b>MS REST</b>: 127.0.0.1:8080 · <b>웹 포트</b>: <span id="port">8800</span><br>
+    채널/믹스 구성은 Mixing Station 세션(모델)에서 자동으로 따라갑니다.
+  </div>
+</div>
+<div id="toast"></div>
+<script>
+const $ = (id) => document.getElementById(id);
+function toast(msg) { const t = $('toast'); t.textContent = msg; t.style.display = 'block'; setTimeout(() => t.style.display = 'none', 1800); }
+async function load() {
+  const s = await (await fetch('/api/settings', { cache: 'no-store' })).json();
+  $('autostart').checked = !!s.autostart;
+  const d = await (await fetch('/api/mixes', { cache: 'no-store' })).json();
+  $('model').textContent = d.model || '-';
+  $('inputs').textContent = d.inputs;
+  $('mixes').textContent = d.mixes.length;
+  $('console').textContent = d.consoleOnline ? '연결됨' : '연결 안 됨';
+  $('osc').textContent = d.msoscDown ? '무응답 (MS 설정 확인)' : '정상';
+  $('port').textContent = location.port || '80';
+}
+$('autostart').addEventListener('change', async (e) => {
+  const r = await (await fetch('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ autostart: e.target.checked }) })).json();
+  $('autostart').checked = !!r.autostart;
+  toast(r.autostart ? '로그인 자동 시작: 켜짐' : '로그인 자동 시작: 꺼짐');
+});
+load();
+</script>
+</body>
+</html>

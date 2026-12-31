@@ -22,10 +22,10 @@ function saveHidden() { try { fs.writeFileSync(HIDDEN_FILE, JSON.stringify(hidde
 function hiddenFor(mixUi) {
   return new Set([...HIDDEN_GLOBAL, ...((hiddenData.mixes[String(mixUi)] || []).map(Number))]);
 }
-const NUM_INPUTS = 144, NUM_MIX = 96;
+const NUM_INPUTS = 144, NUM_MIX = 96; // 폴백 기본값 (세션 미확인 시 HD96 가정)
 
 // 전체 144채널 (폴링용 — 숨김 채널도 값 유지, unhide 즉시 표시)
-function allInputs() { const o = []; for (let ui = 1; ui <= NUM_INPUTS; ui++) o.push(ui); return o; }
+function allInputs() { const o = []; for (let ui = 1; ui <= inputCount(); ui++) o.push(ui); return o; }
 
 /* ---------- OSC ---------- */
 const sock = dgram.createSocket('udp4');
@@ -91,10 +91,54 @@ setInterval(() => oscSend('/hi/v'), 4000);
 // 센드 타겟 인덱스: 0-95 = Mix 1-96, 96-119 = MainOut/Matrix 1-24
 const mixSendIdx = (mixUi) => mixUi - 1; // 1-based mix → sends index
 const sendPath = (ch0, m) => `ch.${ch0}.mix.sends.${m}`;
-const masterPath = (mixUi) => `ch.${143 + mixUi}.levelData.-1.lvl`; // 믹스 버스 자체 페이더 (라이브 검증 필요)
+const masterPath = (mixUi) => `ch.${mixBase(mixUi)}.levelData.-1.lvl`; // 믹스 버스 자체 페이더 (라이브 검증 필요)
+const mixCustomNamePath = (mixUi) => `ch.${mixBase(mixUi)}.cfg.name`; // 믹스 버스 사용자 지정 이름
 const namePath = (ch0) => `ch.${ch0}.cfg.name`;
 const colorPath = (ch0) => `ch.${ch0}.cfg.color`;
 const dcaPath = (ch0) => `ch.${ch0}.grp.dca`;
+
+/* ---------- MS 세션 (모델별 채널/믹스 구성 — mixTargets에서 동적 파악) ---------- */
+const REST_PORT = 8080; // Mixing Station REST
+let session = { model: '', inputs: 144, targets: [], ts: 0 }; // targets: [{name, offset, count, type, id}] — offset = 플랫 채널 시작
+let sessionFetching = false;
+function httpGetJson(port, reqPath, timeoutMs = 3000) {
+  return new Promise((resolve) => {
+    const req = http.get({ host: '127.0.0.1', port, path: reqPath, timeout: timeoutMs }, (res) => {
+      let d = '';
+      res.on('data', (c) => d += c);
+      res.on('end', () => { try { resolve(JSON.parse(d)); } catch (e) { resolve(null); } });
+    });
+    req.on('timeout', () => { req.destroy(); resolve(null); });
+    req.on('error', () => resolve(null));
+  });
+}
+async function fetchSession() {
+  if (sessionFetching) return;
+  sessionFetching = true;
+  try {
+    const info = await httpGetJson(REST_PORT, '/console/information');
+    const mt = await httpGetJson(REST_PORT, '/console/mixTargets');
+    if (!mt || !Array.isArray(mt.targets)) return;
+    const tgs = mt.targets
+      .filter((t) => t.isChannel && t.channelType && t.channelType.offset != null && t.channelType.count)
+      .map((t) => ({ name: t.name, offset: t.channelType.offset, count: t.channelType.count, type: t.channelType.type, id: t.id }))
+      .sort((a, b) => (a.offset - b.offset) || (a.id - b.id));
+    if (!tgs.length) return;
+    const inputs = Math.min(...tgs.map((t) => t.offset));
+    const model = info && (info.model || info.consoleModel || info.name) || session.model;
+    const changed = session.inputs !== inputs || session.targets.length !== tgs.length;
+    session = { model, inputs, targets: tgs, ts: Date.now() };
+    if (changed) { for (const subs of sseClients.values()) broadcastRaw(subs, { type: 'session' }); console.log(`[session] ${model}: inputs=${inputs}, mix targets=${tgs.length}`); }
+  } finally { sessionFetching = false; }
+}
+function totalMixes() { return session.targets.length || 96; }
+function inputCount() { return session.inputs || 144; }
+// /mix/<n> (n=1..totalMixes) → 그 믹스 버스의 플랫 채널 인덱스. 세션 없으면 HD96 기본(144+n-1)
+function mixBase(mixUi) {
+  const sendIndex = mixUi - 1;
+  const t = session.targets.find((t) => t.offset - session.inputs + t.id === sendIndex);
+  return t ? t.offset + t.id : 144 + sendIndex;
+}
 
 function visibleInputs() {
   const out = [];
@@ -158,13 +202,13 @@ async function refreshNames() {
     }));
   }
   // VCA 그룹 이름 (ch.267-290) — MS에서 설정한 이름 반영
-  // 믹스 버스 이름 (ch.144-239) — 헤더 표시용
-  for (let i = 1; i <= NUM_MIX; i += 32) {
-    await Promise.all(Array.from({ length: 32 }, (_, k) => i + k).filter((m) => m <= NUM_MIX).map(async (mixUi) => {
-      const nm = await oscGet(namePath(143 + mixUi), 400);
-      if (nm !== null && nameCache.get('m' + mixUi) !== nm) {
-        nameCache.set('m' + mixUi, nm);
-        for (const [mixUi2, subs] of sseClients) broadcast(mixUi2, { type: 'mixname', mix: mixUi2, value: nm });
+  // 믹스 버스 이름 (mixBase 기준 — 모델별 동적) — 헤더 표시용
+  for (let mixUi = 1; mixUi <= totalMixes(); mixUi += 32) {
+    await Promise.all(Array.from({ length: 32 }, (_, k) => mixUi + k).filter((m) => m <= totalMixes()).map(async (mixUi2) => {
+      const nm = await oscGet(mixCustomNamePath(mixUi2), 400);
+      if (nm !== null && nameCache.get('m' + mixUi2) !== nm) {
+        nameCache.set('m' + mixUi2, nm);
+        for (const [mixUi3, subs] of sseClients) broadcast(mixUi3, { type: 'mixname', mix: mixUi3, value: nm });
       }
     }));
   }
@@ -210,6 +254,8 @@ function broadcast(mixUi, obj) {
 
 /* ---------- HTTP ---------- */
 const idxHtml = fs.readFileSync(path.join(__dirname, 'public', 'index.html'));
+const cardsHtml = fs.readFileSync(path.join(__dirname, 'public', 'cards.html'));
+const settingHtml = fs.readFileSync(path.join(__dirname, 'public', 'setting.html'));
 function json(res, code, obj) { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(obj)); }
 
 const server = http.createServer(async (req, res) => {
@@ -217,11 +263,18 @@ const server = http.createServer(async (req, res) => {
   const p = u.pathname;
   try {
     const mixMatch = p.match(/^\/mix\/(\d+)$/);
-    if (mixMatch && +mixMatch[1] >= 1 && +mixMatch[1] <= NUM_MIX) {
+    if (mixMatch && +mixMatch[1] >= 1 && +mixMatch[1] <= totalMixes()) {
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
       res.end(idxHtml); return;
     }
-    if (p === '/') { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }); res.end(idxHtml); return; }
+    if (p === '/' || p === '/mixes') {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+      res.end(cardsHtml); return;
+    }
+    if (p === '/setting') {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+      res.end(settingHtml); return;
+    }
 
     if (p === '/api/init') {
       const mixUi = clampMix(u.searchParams.get('mix'));
@@ -245,7 +298,9 @@ const server = http.createServer(async (req, res) => {
         vca[vu] = { name: nm, members: vcaMembers.get(vu) || [] };
       }
       const hid = hiddenFor(mixUi);
-      json(res, 200, { mix: mixUi, mixName: nameCache.get('m' + mixUi) ?? '', consoleOnline, msoscDown: oscOkRatio.down === true, minDb: MIN_DB, maxDb: MAX_DB, levels, ons, names, colors, master, vca, hidden: [...hid] });
+      const base = mixBase(mixUi);
+      const mixLabel = nameCache.get('m' + mixUi) || (session.targets.find((t) => t.offset - session.inputs + t.id === mixUi - 1) || {}).name || ('Mix ' + mixUi);
+      json(res, 200, { mix: mixUi, mixName: nameCache.get('m' + mixUi) ?? '', mixLabel, model: session.model, inputs: inputCount(), mixes: totalMixes(), consoleOnline, msoscDown: oscOkRatio.down === true, minDb: MIN_DB, maxDb: MAX_DB, levels, ons, names, colors, master, vca, hidden: [...hid] });
       return;
     }
     if (p === '/api/set' && req.method === 'POST') {
@@ -261,7 +316,7 @@ const server = http.createServer(async (req, res) => {
             return json(res, 200, { ok: true });
           }
           const ui = Number(ch);
-          if (!Number.isInteger(ui) || ui < 1 || ui > NUM_INPUTS || hiddenFor(mixUi).has(ui)) return json(res, 403, { ok: false, error: 'hidden/invalid channel' });
+          if (!Number.isInteger(ui) || ui < 1 || ui > inputCount() || hiddenFor(mixUi).has(ui)) return json(res, 403, { ok: false, error: 'hidden/invalid channel' });
           const ch0 = ui - 1;
           if (prop === 'lvl') oscSetDb(`${sendPath(ch0, mixSendIdx(mixUi))}.lvl`, clampDb(value));
           else if (prop === 'on') oscSend('/con/v/' + sendPath(ch0, mixSendIdx(mixUi)) + '.on', [value ? 1 : 0]);
@@ -292,7 +347,7 @@ const server = http.createServer(async (req, res) => {
           const { mix, ch, hidden } = JSON.parse(body);
           const mixUi = clampMix(mix);
           const ui = Number(ch);
-          if (!Number.isInteger(ui) || ui < 1 || ui > NUM_INPUTS) return json(res, 400, { ok: false, error: 'bad channel' });
+          if (!Number.isInteger(ui) || ui < 1 || ui > inputCount()) return json(res, 400, { ok: false, error: 'bad channel' });
           const key = String(mixUi);
           if (!Array.isArray(hiddenData.mixes[key])) hiddenData.mixes[key] = [];
           const arr = hiddenData.mixes[key];
@@ -312,20 +367,90 @@ const server = http.createServer(async (req, res) => {
         try {
           const { mix, hidden } = JSON.parse(body);
           const mixUi = clampMix(mix);
-          hiddenData.mixes[String(mixUi)] = hidden ? Array.from({ length: NUM_INPUTS }, (_, i) => i + 1) : [];
+          hiddenData.mixes[String(mixUi)] = hidden ? Array.from({ length: inputCount() }, (_, i) => i + 1) : [];
           saveHidden();
           json(res, 200, { ok: true, hidden: hiddenData.mixes[String(mixUi)] });
         } catch (e) { json(res, 400, { ok: false, error: e.message }); }
       });
       return;
     }
+    if (p === '/api/mixes') {
+      // 카드 선택 페이지용 — 세션 타겟 1개 = 믹스 1개 (카드)
+      checkMsState();
+      const out = [];
+      for (const t of session.targets) {
+        const sendIndex = t.offset - session.inputs + t.id;
+        const mixUi = sendIndex + 1;
+        out.push({ mix: mixUi, name: nameCache.get('m' + mixUi) || t.name, target: t.name });
+      }
+      json(res, 200, { model: session.model, inputs: inputCount(), mixes: out, consoleOnline, msoscDown: oscOkRatio.down === true });
+      return;
+    }
+    if (p === '/api/settings' && req.method === 'GET') {
+      json(res, 200, { autostart: readAutostart(), platform: process.platform });
+      return;
+    }
+    if (p === '/api/settings' && req.method === 'POST') {
+      let body = '';
+      req.on('data', (d) => { body += d; if (body.length > 4096) req.destroy(); });
+      req.on('end', () => {
+        try {
+          const { autostart } = JSON.parse(body);
+          const r = setAutostart(!!autostart);
+          json(res, 200, { ok: true, autostart: readAutostart(), detail: r });
+        } catch (e) { json(res, 400, { ok: false, error: e.message }); }
+      });
+      return;
+    }
+    if (p === '/api/server/stop' && req.method === 'POST') {
+      json(res, 200, { ok: true, msg: 'server stopping' });
+      setTimeout(() => process.exit(0), 500);
+      return;
+    }
+    if (p === '/api/server/shutdown' && req.method === 'POST') {
+      json(res, 200, { ok: true, msg: 'server shutting down (autostart disabled)' });
+      setTimeout(() => { try { disableAutostart(); } catch (e) {} process.exit(0); }, 800);
+      return;
+    }
     if (p === '/api/health') { json(res, 200, { ok: true, clients: sseClients.size, cache: levelCache.size }); return; }
     res.writeHead(404); res.end();
   } catch (e) { json(res, 500, { error: e.message }); }
 });
-function clampMix(v) { const n = parseInt(v, 10); return Number.isInteger(n) && n >= 1 && n <= NUM_MIX ? n : 1; }
+function clampMix(v) { const n = parseInt(v, 10); return Number.isInteger(n) && n >= 1 && n <= totalMixes() ? n : 1; }
 function clamp01(v) { return Math.min(1, Math.max(0, Number(v) || 0)); }
 function clampDb(v) { const n = Number(v); return Math.min(MAX_DB, Math.max(MIN_DB, Number.isFinite(n) ? n : MIN_DB)); }
+
+/* ---------- 로그인 자동시설 정/설정 페이지 (Windows: schtasks MSRemote, Linux: systemd) ---------- */
+const { exec: cpExec } = require('child_process');
+const SETTINGS_FILE = path.join(__dirname, 'settings.json');
+let appSettings = {};
+try { appSettings = JSON.parse(fs.readFileSync(SETTINGS_FILE, 'utf8')); } catch (e) {}
+function saveAppSettings() { try { fs.writeFileSync(SETTINGS_FILE, JSON.stringify(appSettings, null, 2)); } catch (e) {} }
+function readAutostart() {
+  if (process.platform === 'win32') {
+    try { const out = cpExec.sync('schtasks /query /tn MSRemote', { encoding: 'utf8' }); return /MSRemote/.test(out); } catch (e) { return false; }
+  }
+  return appSettings.autostart !== false; // Linux: systemd 상시 — 토글은 설정값만 기록
+}
+function setAutostart(on) {
+  appSettings.autostart = on; saveAppSettings();
+  if (process.platform === 'win32') {
+    try {
+      if (on) cpExec.sync('schtasks /create /tn MSRemote /sc onlogon /tr "C:\\ms-remote\\node.exe C:\\ms-remote\\server.js" /rl highest /f', { encoding: 'utf8' });
+      else cpExec.sync('schtasks /delete /tn MSRemote /f', { encoding: 'utf8' });
+      return on ? 'schtasks MSRemote created' : 'schtasks MSRemote deleted';
+    } catch (e) { return 'schtasks error: ' + e.message; }
+  }
+  try {
+    cpExec.sync(`systemctl --user ${on ? 'enable' : 'disable'} ms-remote.service`, { encoding: 'utf8' });
+    return `systemd ms-remote ${on ? 'enabled' : 'disabled'}`;
+  } catch (e) { return 'systemd error: ' + e.message; }
+}
+function disableAutostart() {
+  if (process.platform === 'win32') { try { cpExec.sync('schtasks /delete /tn MSRemote /f'); } catch (e) {} try { cpExec.sync('schtasks /delete /tn MSTray /f'); } catch (e) {} }
+  else { try { cpExec.sync('systemctl --user disable ms-remote.service'); } catch (e) {} }
+  appSettings.autostart = false; saveAppSettings();
+}
 
 /* ---------- 콘솔 연결 상태 (MS REST /app/state 폴링 — MS에만 의존, 콘솔 종류 무관) ---------- */
 let consoleOnline = null; // unknown/null = 아직 모름
@@ -342,6 +467,7 @@ function checkMsState() {
       try { const st = JSON.parse(d); on = st.state === 'connected' && st.topState === 'connected'; } catch (e) {}
       if (on !== consoleOnline) {
         consoleOnline = on;
+        if (on) fetchSession().catch(() => {});
         for (const subs of sseClients.values()) broadcastRaw(subs, { type: 'console', online: on });
       }
     });
