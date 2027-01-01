@@ -33,9 +33,10 @@
   .vcagrid { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; padding:10px; width:100%; }
   .vcabtn { background:var(--card); border:0; border-radius:12px; padding:20px 6px; color:var(--fg); font-size:14px; font-weight:600; text-align:center; }
   .vcabtn small { display:block; color:var(--muted); font-size:11px; font-weight:400; margin-top:4px; }
-  #pager { flex:none; display:flex; align-items:center; background:var(--card); padding:14px 12px; gap:12px; }
-  #pager button { border:0; background:#2a3145; color:var(--fg); border-radius:10px; padding:16px 26px; font-size:16px; font-weight:700; }
-  #pager .pg { flex:1; text-align:center; font-size:16px; color:var(--muted); font-variant-numeric:tabular-nums; }
+  #pager, #hp-pager { flex:none; display:flex; align-items:center; background:var(--card); padding:14px 12px; gap:12px; }
+  #pager button, #hp-pager button { border:0; background:#2a3145; color:var(--fg); border-radius:10px; padding:16px 26px; font-size:16px; font-weight:700; }
+  #pager .pg, #hp-pager .pg { flex:1; text-align:center; font-size:16px; color:var(--muted); font-variant-numeric:tabular-nums; }
+  #hp-pager button:disabled { opacity:.3; }
   #status { position:fixed; bottom:4px; right:8px; font-size:10px; color:var(--muted); z-index:5; }
   #offline-banner { flex:none; background:#e5484d; color:#fff; text-align:center; padding:10px; font-weight:700; font-size:14px; animation:blink 1.5s infinite; }
   @keyframes blink { 50% { opacity:.55; } }
@@ -50,13 +51,8 @@
   .hcard .num { font-size:9px; color:var(--muted); font-weight:400; }
   .hcard.off { opacity:.35; text-decoration:line-through; border-color:#e5484d; }
   .hbtn { border:0; border-radius:8px; padding:8px 12px; font-size:13px; font-weight:700; }
-  .hnav { border:0; border-radius:8px; padding:8px 14px; font-size:14px; font-weight:700; background:#2a3145; color:var(--fg); }
-  .hnav:disabled { opacity:.3; }
-  #hp-page { font-size:13px; color:var(--fg); min-width:56px; text-align:center; }
   @media (max-width: 520px) {
     .hbtn { padding:6px 7px; font-size:11px; }
-    .hnav { padding:6px 10px; font-size:13px; }
-    #hp-page { font-size:12px; min-width:44px; }
   }
   .empty { color:var(--muted); text-align:center; padding:30px; font-size:14px; width:100%; }
 </style>
@@ -82,16 +78,17 @@
     <button class="hbtn" id="hp-done" style="background:#e5484d;color:#fff">Done</button>
   </div>
   <div class="hrow2">
-    <button class="hnav" id="hp-prev">◀</button>
-    <span id="hp-page">1 / 1</span>
-    <button class="hnav" id="hp-next">▶</button>
-    <span style="flex:1"></span>
+    <span class="hint" style="padding:0; flex:1">카드를 탭하거나 드래그해서 다중 선택 (삭선 = 숨김)</span>
     <button class="hbtn" id="hp-showon" style="background:#4f8cff;color:#fff">Show ON Only</button>
     <button class="hbtn" id="hp-hideall" style="background:#e5c93f;color:#0b0e15">Hide All</button>
     <button class="hbtn" id="hp-showall" style="background:#2a3145;color:var(--fg)">Show All</button>
   </div>
-  <div class="hint">카드를 탭하거나 드래그해서 여러 채널을 한 번에 선택 (삭선 = 숨김)</div>
   <div id="hidegrid"></div>
+  <div id="hp-pager">
+    <button id="hp-prev">◀</button>
+    <div class="pg" id="hp-page">1 / 1</div>
+    <button id="hp-next">▶</button>
+  </div>
 </div>
 <div id="list"></div>
 <div id="pager">
