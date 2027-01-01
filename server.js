@@ -223,15 +223,38 @@ async function refreshNames() {
   }
 }
 async function refreshVcaMap() {
-  // grp.dca는 MS OSC에서 응답 없음(검증) — 설정 파일(vcaSpill.json) 기반
-  vcaMembers.clear();
+  // 1) 콘솔에서 DCA 멤버십 직접 읽기: ch.<N>.grp.dca.<0-23> (int 0/1 비트)
+  const nextMembers = new Map(); // 완성 후 원자적 교체 (갱신 중 빈 값 노출 방지)
+  if (consoleOnline) {
+    const inputs = inputCount();
+    const found = new Map(); // vu -> [chUi]
+    for (let block = 0; block < inputs; block += 48) {
+      const jobs = [];
+      for (let ch = block; ch < Math.min(block + 48, inputs); ch++)
+        for (let d = 0; d < 24; d++) jobs.push({ ch, d });
+      await Promise.all(jobs.map(async (j) => {
+        const v = await oscGet(`ch.${j.ch}.grp.dca.${j.d}`, 900);
+        if (v === 1 || v === true) {
+          if (!found.has(j.d + 1)) found.set(j.d + 1, []);
+          found.get(j.d + 1).push(j.ch + 1);
+        }
+      }));
+    }
+    if (found.size) {
+      for (const [vu, list] of found) nextMembers.set(vu, list.sort((a, b) => a - b));
+      console.log('[dca] console membership:', [...found.entries()].map(([v, l]) => `VCA${v}:${l.length}ch`).join(' '));
+    }
+  }
+  // 2) vcaSpill.json 수동 지정(비어있지 않은 항목)이 콘솔 값보다 우선
   try {
     const spill = JSON.parse(fs.readFileSync(path.join(__dirname, 'vcaSpill.json'), 'utf8'));
     for (const [vu, list] of Object.entries(spill)) {
       const n = parseInt(vu, 10);
-      if (n >= 1 && n <= 24 && Array.isArray(list)) vcaMembers.set(n, list.map(Number).filter(x => !HIDDEN_GLOBAL.has(x)));
+      if (n >= 1 && n <= 24 && Array.isArray(list) && list.length) nextMembers.set(n, list.map(Number).filter(x => !HIDDEN_GLOBAL.has(x)));
     }
-  } catch (e) { /* 파일 없음/형식 오류 — 빈 멤버 */ }
+  } catch (e) { /* 파일 없음/형식 오류 */ }
+  vcaMembers.clear();
+  for (const [vu, list] of nextMembers) vcaMembers.set(vu, list);
   vcaMapTs = Date.now();
 }
 function pollLoop() {
@@ -282,7 +305,7 @@ const server = http.createServer(async (req, res) => {
       // 캐시 즉시 응답 (갱신은 백그라운드 — 응답 없는 경로 타임아웃으로 수 분 걸리는 것 방지)
       refreshLevels(mixUi).catch(() => {});
       if (!nameCache.size || Date.now() - (nameCacheTs || 0) > 10000) { nameCacheTs = Date.now(); refreshNames().catch(() => {}); }
-      if (Date.now() - vcaMapTs > 15000) refreshVcaMap().catch(() => {});
+      if (Date.now() - vcaMapTs > 15000) await refreshVcaMap(); // init은 완료 대기 (빈 멤버 방지)
       const levels = {}, ons = {}, names = {}, colors = {};
       for (const ui of allInputs()) {
         const ch0 = ui - 1;
