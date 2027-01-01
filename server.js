@@ -360,6 +360,22 @@ const server = http.createServer(async (req, res) => {
       });
       return;
     }
+    if (p === '/api/hide_set' && req.method === 'POST') {
+      // 지정 채널 목록으로 숨김 일괄 설정 (Show ON Only 등)
+      let body = '';
+      req.on('data', (d) => { body += d; if (body.length > 16384) req.destroy(); });
+      req.on('end', () => {
+        try {
+          const { mix, hidden } = JSON.parse(body);
+          const mixUi = clampMix(mix);
+          const list = Array.isArray(hidden) ? [...new Set(hidden.map(Number))].filter((n) => n >= 1 && n <= inputCount()) : [];
+          hiddenData.mixes[String(mixUi)] = list;
+          saveHidden();
+          json(res, 200, { ok: true, hidden: list });
+        } catch (e) { json(res, 400, { ok: false, error: e.message }); }
+      });
+      return;
+    }
     if (p === '/api/hide_all' && req.method === 'POST') {
       let body = '';
       req.on('data', (d) => { body += d; if (body.length > 4096) req.destroy(); });

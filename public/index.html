@@ -45,14 +45,19 @@
   #hidepanel .hhead .title { font-weight:700; flex:1; font-size:15px; }
   #hidepanel .hrow2 { display:flex; gap:8px; align-items:center; padding:0 12px 8px; flex:none; }
   #hidepanel .hint { font-size:11px; color:var(--muted); padding:2px 12px 6px; flex:none; }
-  #hidegrid { flex:1; overflow-y:auto; display:grid; grid-template-columns:repeat(4, 1fr); gap:8px; padding:8px; align-content:start; touch-action:pan-y; user-select:none; -webkit-user-select:none; }
-  .hcard { box-sizing:border-box; background:#1c2130; border:1px solid #2a3145; border-radius:8px; padding:14px 4px; font-size:13px; font-weight:700; line-height:1.15; text-align:center; color:#e8eaf2; display:flex; align-items:center; justify-content:center; word-break:break-word; }
-  .hcard .num { font-size:10px; color:var(--muted); font-weight:400; }
+  #hidegrid { flex:1; overflow:hidden; display:grid; grid-template-columns:repeat(4, 1fr); grid-template-rows:repeat(6, 1fr); gap:8px; padding:8px; touch-action:none; user-select:none; -webkit-user-select:none; }
+  .hcard { box-sizing:border-box; background:#1c2130; border:1px solid #2a3145; border-radius:8px; padding:4px; font-size:12px; font-weight:700; line-height:1.1; text-align:center; color:#e8eaf2; display:flex; align-items:center; justify-content:center; overflow:hidden; }
+  .hcard .num { font-size:9px; color:var(--muted); font-weight:400; }
   .hcard.off { opacity:.35; text-decoration:line-through; border-color:#e5484d; }
   .hbtn { border:0; border-radius:8px; padding:8px 12px; font-size:13px; font-weight:700; }
   .hnav { border:0; border-radius:8px; padding:8px 14px; font-size:14px; font-weight:700; background:#2a3145; color:var(--fg); }
   .hnav:disabled { opacity:.3; }
-  #hp-page { font-size:13px; color:var(--fg); min-width:64px; text-align:center; }
+  #hp-page { font-size:13px; color:var(--fg); min-width:56px; text-align:center; }
+  @media (max-width: 520px) {
+    .hbtn { padding:6px 7px; font-size:11px; }
+    .hnav { padding:6px 10px; font-size:13px; }
+    #hp-page { font-size:12px; min-width:44px; }
+  }
   .empty { color:var(--muted); text-align:center; padding:30px; font-size:14px; width:100%; }
 </style>
 </head>
@@ -81,6 +86,7 @@
     <span id="hp-page">1 / 1</span>
     <button class="hnav" id="hp-next">▶</button>
     <span style="flex:1"></span>
+    <button class="hbtn" id="hp-showon" style="background:#4f8cff;color:#fff">Show ON Only</button>
     <button class="hbtn" id="hp-hideall" style="background:#e5c93f;color:#0b0e15">Hide All</button>
     <button class="hbtn" id="hp-showall" style="background:#2a3145;color:var(--fg)">Show All</button>
   </div>
@@ -205,7 +211,7 @@ function stripEl(ui, initDb, isHidden) {
 }
 
 /* ---------- Hide 카드 패널 (4열×8줄 고정 페이지 + 드래그 다중 선택) ---------- */
-const HP_PER = 32;
+const HP_PER = 24; // 4열 × 6줄 (스크롤 없이 한 화면)
 let hpPage = 0;
 function renderHidePanel() {
   const g = $('hidegrid'); g.innerHTML = '';
@@ -258,6 +264,16 @@ async function toggleHideCard(c) {
   $('hp-done').addEventListener('click', () => setHideMode(false));
   $('hp-hideall').addEventListener('click', () => hideAll(true));
   $('hp-showall').addEventListener('click', () => hideAll(false));
+  $('hp-showon').addEventListener('click', async () => {
+    // ON 상태인 채널만 남기고 나머지 전부 숨김
+    const keep = [];
+    for (let ui = 1; ui <= (D.inputs || 144); ui++) {
+      const on = D.ons[ui];
+      if (!(on === 0 || on === false)) keep.push(ui);
+    }
+    const r = await api('/api/hide_set', { mix: MIX, hidden: keep });
+    if (r.ok) { D.hidden = r.hidden; renderCurrent(); renderHidePanel(); }
+  });
   $('hp-prev').addEventListener('click', () => { hpPage--; renderHidePanel(); });
   $('hp-next').addEventListener('click', () => { hpPage++; renderHidePanel(); });
 })();
