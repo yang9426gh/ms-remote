@@ -265,15 +265,15 @@ const server = http.createServer(async (req, res) => {
     const mixMatch = p.match(/^\/mix\/(\d+)$/);
     if (mixMatch && +mixMatch[1] >= 1 && +mixMatch[1] <= totalMixes()) {
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0', 'Pragma': 'no-cache', 'Expires': '0' });
-      res.end(idxHtml); return;
+      res.end(fs.readFileSync(path.join(__dirname, 'public', 'index.html'))); return; // 매 요청 재판독 — UI 수정 즉시 반영
     }
     if (p === '/' || p === '/mixes') {
-      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
-      res.end(cardsHtml); return;
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0', 'Pragma': 'no-cache', 'Expires': '0' });
+      res.end(fs.readFileSync(path.join(__dirname, 'public', 'cards.html'))); return;
     }
     if (p === '/setting') {
-      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
-      res.end(settingHtml); return;
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0', 'Pragma': 'no-cache', 'Expires': '0' });
+      res.end(fs.readFileSync(path.join(__dirname, 'public', 'setting.html'))); return;
     }
 
     if (p === '/api/init') {

@@ -41,13 +41,18 @@
   @keyframes blink { 50% { opacity:.55; } }
   #osc-banner { flex:none; background:#e5a13d; color:#0b0e15; text-align:center; padding:10px; font-weight:700; font-size:13px; }
   #hidepanel { position:fixed; inset:0; background:rgba(10,12,18,.96); display:none; flex-direction:column; z-index:50; }
-  #hidepanel .hhead { display:flex; gap:8px; padding:12px; align-items:center; background:var(--card); flex:none; }
+  #hidepanel .hhead { display:flex; gap:8px; padding:10px 12px; align-items:center; background:var(--card); flex:none; }
   #hidepanel .hhead .title { font-weight:700; flex:1; font-size:15px; }
-  #hidepanel .hint { font-size:11px; color:var(--muted); padding:6px 12px; flex:none; }
-  #hidegrid { flex:1; overflow-y:auto; display:grid; grid-template-columns:repeat(auto-fill, minmax(104px,1fr)); grid-auto-rows:min-content; gap:8px; padding:10px; align-content:start; touch-action:pan-y; user-select:none; -webkit-user-select:none; }
-  .hcard { box-sizing:border-box; min-height:0; height:auto; background:#1c2130; border:1px solid #2a3145; border-radius:8px; padding:10px 6px; font-size:12px; line-height:normal; text-align:center; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; color:var(--fg); }
+  #hidepanel .hrow2 { display:flex; gap:8px; align-items:center; padding:0 12px 8px; flex:none; }
+  #hidepanel .hint { font-size:11px; color:var(--muted); padding:2px 12px 6px; flex:none; }
+  #hidegrid { flex:1; overflow-y:auto; display:grid; grid-template-columns:repeat(4, 1fr); gap:8px; padding:8px; align-content:start; touch-action:pan-y; user-select:none; -webkit-user-select:none; }
+  .hcard { box-sizing:border-box; background:#1c2130; border:1px solid #2a3145; border-radius:8px; padding:14px 4px; font-size:13px; font-weight:700; line-height:1.15; text-align:center; color:#e8eaf2; display:flex; align-items:center; justify-content:center; word-break:break-word; }
+  .hcard .num { font-size:10px; color:var(--muted); font-weight:400; }
   .hcard.off { opacity:.35; text-decoration:line-through; border-color:#e5484d; }
   .hbtn { border:0; border-radius:8px; padding:8px 12px; font-size:13px; font-weight:700; }
+  .hnav { border:0; border-radius:8px; padding:8px 14px; font-size:14px; font-weight:700; background:#2a3145; color:var(--fg); }
+  .hnav:disabled { opacity:.3; }
+  #hp-page { font-size:13px; color:var(--fg); min-width:64px; text-align:center; }
   .empty { color:var(--muted); text-align:center; padding:30px; font-size:14px; width:100%; }
 </style>
 </head>
@@ -69,9 +74,15 @@
 <div id="hidepanel">
   <div class="hhead">
     <div class="title">채널 숨기기</div>
+    <button class="hbtn" id="hp-done" style="background:#e5484d;color:#fff">Done</button>
+  </div>
+  <div class="hrow2">
+    <button class="hnav" id="hp-prev">◀</button>
+    <span id="hp-page">1 / 1</span>
+    <button class="hnav" id="hp-next">▶</button>
+    <span style="flex:1"></span>
     <button class="hbtn" id="hp-hideall" style="background:#e5c93f;color:#0b0e15">Hide All</button>
     <button class="hbtn" id="hp-showall" style="background:#2a3145;color:var(--fg)">Show All</button>
-    <button class="hbtn" id="hp-done" style="background:#e5484d;color:#fff">Done</button>
   </div>
   <div class="hint">카드를 탭하거나 드래그해서 여러 채널을 한 번에 선택 (삭선 = 숨김)</div>
   <div id="hidegrid"></div>
@@ -193,17 +204,27 @@ function stripEl(ui, initDb, isHidden) {
   return { strip, setDb: (v) => { fader.setDb(v); dbEl.textContent = fmtDb(v); }, nameEl: nm, muteEl: mute };
 }
 
-/* ---------- Hide 카드 패널 (작은 카드 그리드 + 드래그 다중 선택) ---------- */
+/* ---------- Hide 카드 패널 (4열×8줄 고정 페이지 + 드래그 다중 선택) ---------- */
+const HP_PER = 32;
+let hpPage = 0;
 function renderHidePanel() {
   const g = $('hidegrid'); g.innerHTML = '';
+  const inputs = D.inputs || 144;
+  const pages = Math.max(1, Math.ceil(inputs / HP_PER));
+  if (hpPage >= pages) hpPage = pages - 1;
+  if (hpPage < 0) hpPage = 0;
+  const start = hpPage * HP_PER;
   const hid = new Set(D.hidden || []);
-  for (let ui = 1; ui <= (D.inputs || 144); ui++) {
+  for (let ui = start + 1; ui <= Math.min(start + HP_PER, inputs); ui++) {
     const c = document.createElement('div');
     c.className = 'hcard' + (hid.has(ui) ? ' off' : '');
     c.dataset.ui = ui;
-    c.textContent = D.names[ui] || ('Ch ' + ui);
+    c.innerHTML = '<div>' + (D.names[ui] || ('Ch ' + ui)) + '<div class="num">' + ui + '</div></div>';
     g.append(c);
   }
+  $('hp-page').textContent = (hpPage + 1) + ' / ' + pages;
+  $('hp-prev').disabled = hpPage === 0;
+  $('hp-next').disabled = hpPage >= pages - 1;
   $('hidepanel').style.display = 'flex';
 }
 function closeHidePanel() { $('hidepanel').style.display = 'none'; }
@@ -237,6 +258,8 @@ async function toggleHideCard(c) {
   $('hp-done').addEventListener('click', () => setHideMode(false));
   $('hp-hideall').addEventListener('click', () => hideAll(true));
   $('hp-showall').addEventListener('click', () => hideAll(false));
+  $('hp-prev').addEventListener('click', () => { hpPage--; renderHidePanel(); });
+  $('hp-next').addEventListener('click', () => { hpPage++; renderHidePanel(); });
 })();
 
 function updatePager(total) {
