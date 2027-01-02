@@ -98,7 +98,8 @@ const colorPath = (ch0) => `ch.${ch0}.cfg.color`;
 const dcaPath = (ch0) => `ch.${ch0}.grp.dca`;
 
 /* ---------- MS 세션 (모델별 채널/믹스 구성 — mixTargets에서 동적 파악) ---------- */
-const REST_PORT = 8080; // Mixing Station REST
+const REST_PORT = (CFG.msRest && CFG.msRest.port) || 8080; // Mixing Station REST (sim 테스트 시 msRest.port로 변경 가능)
+let msStateStr = 'unknown'; // MS /app/state 원본 문자열 (connected/connecting/idle/off)
 let session = { model: '', inputs: 144, targets: [], ts: 0 }; // targets: [{name, offset, count, type, id}] — offset = 플랫 채널 시작
 let sessionFetching = false;
 function httpGetJson(port, reqPath, timeoutMs = 3000) {
@@ -413,6 +414,22 @@ const server = http.createServer(async (req, res) => {
       });
       return;
     }
+    if (p === '/api/status') {
+      // 헬스 모듈용 집계 상태 (MS 내부 폴링 중복 제거)
+      checkMsState();
+      json(res, 200, {
+        ok: true,
+        consoleOnline,
+        msoscDown: oscOkRatio.down === true,
+        msState: msStateStr || 'unknown',
+        model: session.model,
+        inputs: inputCount(),
+        mixes: totalMixes(),
+        clients: sseClients.size,
+        ts: Date.now(),
+      });
+      return;
+    }
     if (p === '/api/mixes') {
       // 카드 선택 페이지용 — 세션 타겟 1개 = 믹스 1개 (카드)
       checkMsState();
@@ -498,12 +515,13 @@ function broadcastRaw(subs, obj) {
   for (const res of subs) { try { res.write(data); } catch (e) {} }
 }
 function checkMsState() {
-  const req = http.get({ host: CFG.msOsc.host, port: 8080, path: '/app/state', timeout: 2000 }, (res) => {
+  const restHost = (CFG.msRest && CFG.msRest.host) || CFG.msOsc.host;
+  const req = http.get({ host: restHost, port: REST_PORT, path: '/app/state', timeout: 2000 }, (res) => {
     let d = '';
     res.on('data', (c) => d += c);
     res.on('end', () => {
       let on = false;
-      try { const st = JSON.parse(d); on = st.state === 'connected' && st.topState === 'connected'; } catch (e) {}
+      try { const st = JSON.parse(d); on = st.state === 'connected' && st.topState === 'connected'; msStateStr = st.state || 'unknown'; } catch (e) { msStateStr = 'off'; }
       if (on !== consoleOnline) {
         consoleOnline = on;
         if (on) fetchSession().catch(() => {});
@@ -512,7 +530,7 @@ function checkMsState() {
     });
   });
   req.on('timeout', () => { req.destroy(); setOffline(); });
-  req.on('error', () => setOffline());
+  req.on('error', () => { setOffline(); msStateStr = 'off'; });
 }
 function setOffline() {
   if (consoleOnline !== false) {

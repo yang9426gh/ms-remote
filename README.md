@@ -66,3 +66,16 @@ Linux는 `server.js`를 node로 직접 실행해도 됩니다 (설정·포트는
 ## 라이선스
 
 MIT
+
+## 테스트용 시뮬레이터 (라이센스/콘솔 불필요)
+
+실제 Mixing Station 라이센스나 콘솔 없이 브리지를 테스트하려면 내장 시뮬레이터를 실행하세요:
+
+```
+node tools/ms-sim.js
+```
+
+- REST :8080 (/console/information, /console/mixTargets, /app/state), OSC udp :3000 흉내
+- 옵션: `--inputs 144 --mixes 16 --rest 8080 --osc 3000 --model WING-SIM --verbose`
+- 브리지가 기본 설정으로 접속하면 즉시 테스트 가능 (페이더/온/이름/컬러 라운드트립 지원)
+- 브리지의 MS REST 포트를 바꿔야 할 때는 config.json에 `"msRest": {"port": 18080}` 추가
